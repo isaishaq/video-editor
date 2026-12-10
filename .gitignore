@@ -1,5 +1,6 @@
 # Machine-specific MCP configs & local notes (contain local paths)
 .mcp.json
+GEMINI.local.md
 CLAUDE.local.md
 
 # Cloned third-party connectors (re-installed via scripts/bootstrap_machine.py)

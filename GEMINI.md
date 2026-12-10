@@ -1,6 +1,6 @@
 # Video Editor Workspace Notes (Portable)
 
-> Put machine-specific paths, GPU details, and local quirks in `CLAUDE.local.md` (gitignored).
+> Put machine-specific paths, GPU details, and local quirks in `GEMINI.local.md` (gitignored).
 
 ## Folder Structure
 - `scripts/` — Shared Python helper scripts across all projects (`bootstrap_machine.py`, `inspect_raw.py`, `transcribe.py`, `validate_cuts.py`). All scripts enforce `PYTHONUTF8=1` and `HF_HUB_DISABLE_SYMLINKS=1` on Windows.

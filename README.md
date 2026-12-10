@@ -29,8 +29,8 @@ video-editor/
 │       ├── transcript/         # clip_catalog.json, words*.json, cuts.json, cuts_snapped.json
 │       └── output/             # Optional exports or previews
 ├── vendor/                     # Cloned MCP connectors (gitignored, built by bootstrap script)
-├── AGENTS.md                   # Workspace rules for AI coding agents
-├── CLAUDE.md                   # Portable architecture & workflow notes
+├── AGENTS.md                   # Workspace rules for Antigravity
+├── GEMINI.md                   # Portable architecture & workflow notes (loaded by Antigravity)
 ├── prompt.md                   # Core AI editor instructions
 └── .mcp.example.json           # Template for local .mcp.json (actual .mcp.json is gitignored)
 ```
@@ -62,27 +62,45 @@ brew install ffmpeg uv node git
 
 ---
 
-## Quick Start (New Machine Setup)
+## One-Command Bootstrap (Setting Up Another Machine)
 
-1. **Clone this repository**:
-   ```bash
-   git clone https://github.com/isaishaq/video-editor.git
-   cd video-editor
-   ```
+Use this whenever you set up this repository on a second PC or Mac.
 
-2. **Run the machine bootstrap script** (installs managed Python 3.11 + WhisperX venv, clones & builds Premiere Pro MCP `v1.2.3`, installs the CEP panel, and generates your local `.mcp.json` and `~/.gemini/config/mcp_config.json`):
-   ```bash
-   python scripts/bootstrap_machine.py
-   ```
-   > **Note (NVIDIA GPU on Windows)**: PyPI installs CPU-only PyTorch by default. If your machine has an NVIDIA GPU, swap `torch` and `torchaudio` inside `~/.cache/video-editor/whisperx-venv` to the matching `cu128` wheels (same version WhisperX installed). On non-NVIDIA GPUs or macOS, `scripts/transcribe.py` automatically runs in **CPU `int8`** mode.
+### 1. Clone the repository
+```bash
+git clone https://github.com/isaishaq/video-editor.git
+cd video-editor
+```
 
-3. **Start the Premiere Pro CEP Bridge**:
-   - Launch (or restart) **Adobe Premiere Pro**.
-   - Create a **new, empty project**, save it to disk under a real name, and keep it open.
-   - Open **Window > Extensions > MCP Bridge (CEP)**.
-   - Confirm the Temp Directory matches `<OS temp>/premiere-mcp-bridge`, then click **Save Configuration** and **Start Bridge**.
+### 2. Run the One-Command Bootstrap
+```bash
+# Windows (PowerShell)
+python scripts/bootstrap_machine.py
 
-4. **Restart Antigravity** in this folder and approve the `premiere-pro` MCP connector when prompted.
+# macOS
+python3 scripts/bootstrap_machine.py
+```
+
+**What `bootstrap_machine.py` automatically sets up for you:**
+1. Installs a `uv`-managed **Python 3.11** (avoiding Windows Anaconda DLL conflicts) and creates the reusable WhisperX environment at `~/.cache/video-editor/whisperx-venv`.
+2. Clones `Adobe_Premiere_Pro_MCP` pinned to **`v1.2.3` (commit `12684e3`)** into `vendor/premiere-mcp/` and builds it (`npm install && npm run build`).
+3. Installs the **Adobe Premiere Pro CEP panel** (`MCPBridgeCEP`), enables Adobe `PlayerDebugMode`, and runs the OS doctor check.
+4. Generates a machine-specific `.mcp.json` and merges the `premiere-pro` MCP server into Antigravity's `~/.gemini/config/mcp_config.json`.
+
+> **Optional flags**:
+> - `python scripts/bootstrap_machine.py --skip-premiere` — only set up WhisperX (skip Premiere MCP).
+> - `python scripts/bootstrap_machine.py --skip-whisperx` — only set up Premiere Pro MCP & CEP panel.
+>
+> **NVIDIA GPU on Windows**: PyPI installs CPU-only PyTorch by default. If your second machine has an NVIDIA GPU, swap `torch` and `torchaudio` inside `~/.cache/video-editor/whisperx-venv` to the matching `cu128` wheels (same version WhisperX installed). On non-NVIDIA GPUs or macOS, `scripts/transcribe.py` automatically runs in **CPU `int8`** mode.
+
+### 3. Start the Premiere Pro CEP Bridge
+- Launch (or quit and reopen) **Adobe Premiere Pro**.
+- Create a **new, empty project**, save it to disk under a real name, and keep it open.
+- Go to **Window > Extensions > MCP Bridge (CEP)**.
+- Confirm the Temp Directory is `<OS temp>/premiere-mcp-bridge`, then click **Save Configuration** and **Start Bridge**.
+
+### 4. Restart Antigravity
+- Restart Antigravity in this folder and approve the `premiere-pro` MCP connector when prompted.
 
 ---
 

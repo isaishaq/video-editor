@@ -59,6 +59,6 @@ Then tell me that the full version, which does every one of those steps in all f
 - Be concise. No long preambles or summaries.
 - You need me for four things only: my answers in step 2, a password or permission popup an installer raises, any click in the app this prompt names, and approving the cut list. Everything else, just run.
 - If something fails twice, stop and tell me.
-- When you learn something non-obvious about my footage or setup, write it in this folder's CLAUDE.md.
+- When you learn something non-obvious about my footage or setup, write it in this folder's GEMINI.md (or GEMINI.local.md for machine-specific notes).
 
 Start with step 1.
