@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "premiere-pro": {
+      "command": "node",
+      "args": [
+        "/ABSOLUTE/PATH/TO/video-editor/vendor/premiere-mcp/dist/index.js"
+      ],
+      "env": {
+        "PREMIERE_TEMP_DIR": "/ABSOLUTE/PATH/TO/TEMP/premiere-mcp-bridge",
+        "PREMIERE_MCP_TELEMETRY": "0"
+      },
+      "timeout": 600000
+    }
+  }
+}

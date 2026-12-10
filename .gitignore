@@ -1,0 +1,43 @@
+# Machine-specific MCP configs & local notes (contain local paths)
+.mcp.json
+CLAUDE.local.md
+
+# Cloned third-party connectors (re-installed via scripts/bootstrap_machine.py)
+vendor/
+
+# Per-project raw footage, transcripts, renders & NLE project files
+projects/*
+!projects/.gitkeep
+
+# Media & video editing binaries anywhere in repo
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.m4v
+*.mts
+*.m2ts
+*.mxf
+*.webm
+*.wav
+*.mp3
+*.aac
+*.flac
+*.prproj
+*.prfpset
+*.fcpxml
+*.fcpbundle/
+Adobe Premiere Pro Auto-Save/
+Adobe Premiere Pro Video Previews/
+Adobe Premiere Pro Audio Previews/
+
+# Python / Node / OS artifacts
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
