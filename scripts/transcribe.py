@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Transcribe selected raw clips using WhisperX large-v3 with word-level alignment.
 
+Saves cached transcripts under projects/<project>/analysis/transcripts/ so clips are
+never transcribed twice, even across multiple edits (vlog, montage, etc.).
+
 Run with the shared WhisperX venv Python:
   Windows: %USERPROFILE%\\.cache\\video-editor\\whisperx-venv\\Scripts\\python.exe scripts/transcribe.py --project first-vlog
   macOS:   ~/.cache/video-editor/whisperx-venv/bin/python scripts/transcribe.py --project first-vlog
@@ -9,6 +12,7 @@ Run with the shared WhisperX venv Python:
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -18,6 +22,12 @@ os.environ["PYTHONUTF8"] = "1"
 os.environ["HF_HUB_DISABLE_SYMLINKS"] = "1"
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".m4v", ".mts", ".m2ts", ".webm", ".mxf"}
+
+
+def safe_stem(rel_file: str) -> str:
+    p = Path(rel_file)
+    joined = str(p.with_suffix("")).replace("/", "__").replace("\\", "__")
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", joined)
 
 
 def extract_wav(src: Path, wav_path: Path) -> None:
@@ -79,15 +89,16 @@ def flatten_words(aligned: dict) -> list[dict]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Transcribe raw clips with WhisperX (cached).")
-    parser.add_argument("--project", default="first-vlog", help="Project folder name under projects/")
+    parser = argparse.ArgumentParser(description="Transcribe raw clips with WhisperX (cached in analysis/transcripts/).")
+    parser.add_argument("--project", default="first-vlog", help="Trip/project folder name under projects/")
     parser.add_argument("--root", default=str(Path(__file__).resolve().parent.parent), help="Workspace root")
     parser.add_argument(
         "--projects-dir",
         default=os.environ.get("VIDEO_EDITOR_PROJECTS_DIR"),
         help="Optional custom projects directory (e.g. external SSD or synced folder)",
     )
-    parser.add_argument("--files", nargs="*", help="Specific filenames inside raw/ to transcribe (default: all)")
+    parser.add_argument("--files", nargs="*", help="Specific filenames or relative paths inside raw/ to transcribe")
+    parser.add_argument("--only-aroll", action="store_true", help="Transcribe only clips classified as A-Roll in analysis/clip_index.json")
     parser.add_argument("--model", default="large-v3", help="Whisper model name (default: large-v3)")
     parser.add_argument("--language", default=None, help="Optional language code (e.g. en)")
     args = parser.parse_args()
@@ -95,38 +106,51 @@ def main() -> int:
     projects_base = Path(args.projects_dir) if args.projects_dir else Path(args.root) / "projects"
     proj_dir = projects_base / args.project
     raw_dir = proj_dir / "raw"
-    transcript_dir = proj_dir / "transcript"
+    transcript_dir = proj_dir / "analysis" / "transcripts"
     transcript_dir.mkdir(parents=True, exist_ok=True)
 
     if args.files:
         targets = [raw_dir / f for f in args.files]
+    elif args.only_aroll:
+        idx_path = proj_dir / "analysis" / "clip_index.json"
+        if not idx_path.exists():
+            print(f"Missing clip_index.json: {idx_path}. Run analyze_clips.py and classify clips first.", file=sys.stderr)
+            return 1
+        idx_data = json.loads(idx_path.read_text(encoding="utf-8"))
+        targets = [
+            raw_dir / c["file"]
+            for c in idx_data.get("clips", [])
+            if "a-roll" in str(c.get("category", "")).lower()
+        ]
     else:
-        targets = sorted(p for p in raw_dir.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+        targets = sorted(
+            p for p in raw_dir.rglob("*")
+            if p.is_file() and p.suffix.lower() in VIDEO_EXTS
+        )
 
     if not targets:
-        print(f"No clips found to transcribe in {raw_dir}")
-        return 1
+        print(f"No clips matched for transcription in {raw_dir}")
+        return 0
 
-    single_clip = len(targets) == 1
     for clip in targets:
         if not clip.exists():
             print(f"Missing clip: {clip}", file=sys.stderr)
             return 1
 
-        out_name = "words.json" if single_clip else f"words_{clip.stem}.json"
-        out_path = transcript_dir / out_name
+        rel_file = clip.relative_to(raw_dir).as_posix()
+        out_path = transcript_dir / f"words_{safe_stem(rel_file)}.json"
         if out_path.exists():
             print(f"Cached transcript already exists, skipping: {out_path}")
             continue
 
-        print(f"Extracting 16 kHz mono WAV from {clip.name}...", flush=True)
+        print(f"Extracting 16 kHz mono WAV from {rel_file}...", flush=True)
         with tempfile.TemporaryDirectory() as tmpdir:
             wav_path = Path(tmpdir) / f"{clip.stem}.wav"
             extract_wav(clip, wav_path)
             aligned = run_whisperx(wav_path, args.model, args.language)
 
         payload = {
-            "source_file": clip.name,
+            "source_file": rel_file,
             "source_path": str(clip.resolve()),
             "language": aligned.get("language", "unknown"),
             "words": flatten_words(aligned),

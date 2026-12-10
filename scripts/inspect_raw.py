@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scan raw footage in a project folder and produce a clip catalog for selection."""
+"""Scan raw footage in a trip/project folder and produce analysis/clip_catalog.json."""
 
 import argparse
 import json
@@ -24,7 +24,7 @@ def parse_fps(rate_str: str) -> float:
     return float(rate_str)
 
 
-def probe_clip(path: Path) -> dict:
+def probe_clip(path: Path, raw_dir: Path) -> dict:
     cmd = [
         "ffprobe",
         "-v", "error",
@@ -44,7 +44,6 @@ def probe_clip(path: Path) -> dict:
     width = int(v_stream.get("width", 0)) if v_stream else 0
     height = int(v_stream.get("height", 0)) if v_stream else 0
 
-    # Check rotation metadata (common in phone/vlog clips)
     rotation = 0
     if v_stream:
         tags = v_stream.get("tags", {}) or {}
@@ -68,9 +67,11 @@ def probe_clip(path: Path) -> dict:
     duration = round(float(fmt.get("duration", 0.0)), 3)
     size_mb = round(path.stat().st_size / (1024 * 1024), 2)
     creation_time = (fmt.get("tags", {}) or {}).get("creation_time", "")
+    rel_file = path.relative_to(raw_dir).as_posix()
 
     return {
-        "file": path.name,
+        "file": rel_file,
+        "name": path.name,
         "path": str(path.resolve()),
         "duration_sec": duration,
         "width": disp_w,
@@ -79,6 +80,7 @@ def probe_clip(path: Path) -> dict:
         "orientation": orientation,
         "fps_raw": r_fps,
         "fps": fps,
+        "is_slowmo_candidate": fps >= 48.0,
         "has_audio": a_stream is not None,
         "audio_codec": a_stream.get("codec_name") if a_stream else None,
         "video_codec": v_stream.get("codec_name") if v_stream else None,
@@ -87,9 +89,50 @@ def probe_clip(path: Path) -> dict:
     }
 
 
+def scan_project(proj_dir: Path, project_name: str) -> list[dict]:
+    raw_dir = proj_dir / "raw"
+    analysis_dir = proj_dir / "analysis"
+    analysis_dir.mkdir(parents=True, exist_ok=True)
+
+    if not raw_dir.exists():
+        raise FileNotFoundError(f"Raw directory not found: {raw_dir}")
+
+    clips = sorted(
+        p for p in raw_dir.rglob("*")
+        if p.is_file() and p.suffix.lower() in VIDEO_EXTS
+    )
+    if not clips:
+        return []
+
+    catalog = [probe_clip(c, raw_dir) for c in clips]
+    # Chronological order when creation_time is present, falling back to relative filename
+    catalog.sort(key=lambda c: (c["creation_time"] or "9999", c["file"]))
+
+    # Preserve any existing analysis fields (contact_sheet, loudness, etc.)
+    out_path = analysis_dir / "clip_catalog.json"
+    existing_by_file: dict[str, dict] = {}
+    if out_path.exists():
+        try:
+            old = json.loads(out_path.read_text(encoding="utf-8"))
+            existing_by_file = {c["file"]: c for c in old.get("clips", []) if "file" in c}
+        except json.JSONDecodeError:
+            pass
+
+    merged = []
+    for entry in catalog:
+        prev = existing_by_file.get(entry["file"], {})
+        for keep_key in ("contact_sheet", "sample_timestamps_sec", "mean_volume_db", "max_volume_db"):
+            if keep_key in prev and keep_key not in entry:
+                entry[keep_key] = prev[keep_key]
+        merged.append(entry)
+
+    out_path.write_text(json.dumps({"project": project_name, "clips": merged}, indent=2), encoding="utf-8")
+    return merged
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Inspect raw footage clips for a project.")
-    parser.add_argument("--project", default="first-vlog", help="Project folder name under projects/")
+    parser = argparse.ArgumentParser(description="Inspect raw footage clips for a trip/project.")
+    parser.add_argument("--project", default="first-vlog", help="Trip/project folder name under projects/")
     parser.add_argument("--root", default=str(Path(__file__).resolve().parent.parent), help="Workspace root")
     parser.add_argument(
         "--projects-dir",
@@ -100,34 +143,29 @@ def main() -> int:
 
     projects_base = Path(args.projects_dir) if args.projects_dir else Path(args.root) / "projects"
     proj_dir = projects_base / args.project
-    raw_dir = proj_dir / "raw"
-    transcript_dir = proj_dir / "transcript"
-    transcript_dir.mkdir(parents=True, exist_ok=True)
 
-    if not raw_dir.exists():
-        print(f"Raw directory not found: {raw_dir}", file=sys.stderr)
+    try:
+        catalog = scan_project(proj_dir, args.project)
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
 
-    clips = sorted(p for p in raw_dir.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
-    if not clips:
-        print(f"No video files found in {raw_dir}")
+    if not catalog:
+        print(f"No video files found in {proj_dir / 'raw'}")
         return 0
 
-    catalog = [probe_clip(c) for c in clips]
-    out_path = transcript_dir / "clip_catalog.json"
-    out_path.write_text(json.dumps({"project": args.project, "clips": catalog}, indent=2), encoding="utf-8")
-
-    print(f"Project: {args.project} ({len(catalog)} clips)")
-    print(f"{'#':<3} {'File':<32} {'Dur(s)':>8} {'Res':>11} {'Orient':<10} {'FPS':>7} {'Audio':<5} {'MB':>7}")
-    print("-" * 92)
+    print(f"Trip/Project: {args.project} ({len(catalog)} clips)")
+    print(f"{'#':<3} {'File':<34} {'Dur(s)':>7} {'Res':>11} {'Orient':<10} {'FPS':>7} {'SloMo':<5} {'Audio':<5} {'MB':>7}")
+    print("-" * 100)
     for i, c in enumerate(catalog, 1):
         res_str = f"{c['width']}x{c['height']}"
         audio_str = "yes" if c["has_audio"] else "no"
+        slomo_str = "YES" if c["is_slowmo_candidate"] else "-"
         print(
-            f"{i:<3} {c['file'][:32]:<32} {c['duration_sec']:>8.2f} {res_str:>11} "
-            f"{c['orientation']:<10} {c['fps']:>7.3f} {audio_str:<5} {c['size_mb']:>7.1f}"
+            f"{i:<3} {c['file'][:34]:<34} {c['duration_sec']:>7.2f} {res_str:>11} "
+            f"{c['orientation']:<10} {c['fps']:>7.3f} {slomo_str:<5} {audio_str:<5} {c['size_mb']:>7.1f}"
         )
-    print(f"\nSaved catalog to: {out_path}")
+    print(f"\nSaved catalog to: {proj_dir / 'analysis' / 'clip_catalog.json'}")
     return 0
 
 

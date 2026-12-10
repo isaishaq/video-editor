@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate cuts.json and snap segment boundaries to whole video frames."""
+"""Validate cuts.json for a specific edit (vlog or montage) and snap boundaries to whole frames."""
 
 import argparse
 import json
@@ -39,8 +39,9 @@ def snap_to_frame(sec: float, fps: float) -> tuple[int, float]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Validate and frame-snap transcript/cuts.json.")
-    parser.add_argument("--project", default="first-vlog", help="Project folder name under projects/")
+    parser = argparse.ArgumentParser(description="Validate and frame-snap cuts.json for a trip edit.")
+    parser.add_argument("--project", default="first-vlog", help="Trip/project folder name under projects/")
+    parser.add_argument("--edit", default=None, help="Edit folder name under projects/<project>/edits/ (e.g. 01-hype-montage)")
     parser.add_argument("--root", default=str(Path(__file__).resolve().parent.parent), help="Workspace root")
     parser.add_argument(
         "--projects-dir",
@@ -52,7 +53,13 @@ def main() -> int:
     projects_base = Path(args.projects_dir) if args.projects_dir else Path(args.root) / "projects"
     proj_dir = projects_base / args.project
     raw_dir = proj_dir / "raw"
-    cuts_path = proj_dir / "transcript" / "cuts.json"
+
+    if args.edit:
+        edit_dir = proj_dir / "edits" / args.edit
+        cuts_path = edit_dir / "cuts.json"
+    else:
+        cuts_path = proj_dir / "transcript" / "cuts.json"
+        edit_dir = cuts_path.parent
 
     if not cuts_path.exists():
         print(f"Missing cuts file: {cuts_path}", file=sys.stderr)
@@ -64,14 +71,13 @@ def main() -> int:
         print("cuts.json has no segments", file=sys.stderr)
         return 1
 
-    # Default file if segments omit "file" (single-clip project)
-    raw_videos = sorted(p for p in raw_dir.iterdir() if p.is_file())
-    default_file = raw_videos[0].name if len(raw_videos) == 1 else None
+    raw_videos = sorted(p for p in raw_dir.rglob("*") if p.is_file())
+    default_file = raw_videos[0].relative_to(raw_dir).as_posix() if len(raw_videos) == 1 else None
 
     fps_cache: dict[str, tuple[float, float]] = {}
-    last_end_by_file: dict[str, int] = {}
+    last_end_by_file_track: dict[tuple[str, str], int] = {}
     snapped = []
-    total_sec = 0.0
+    total_v1_sec = 0.0
 
     for idx, seg in enumerate(segments, 1):
         fname = seg.get("file") or default_file
@@ -79,6 +85,9 @@ def main() -> int:
             print(f"Segment {idx} missing 'file' field in multi-clip project.", file=sys.stderr)
             return 1
         fpath = raw_dir / fname
+        if not fpath.exists():
+            print(f"Segment {idx} references missing clip: {fpath}", file=sys.stderr)
+            return 1
         if fname not in fps_cache:
             fps_cache[fname] = probe_fps_and_duration(fpath)
         fps, dur = fps_cache[fname]
@@ -89,28 +98,50 @@ def main() -> int:
         if e_frame <= s_frame:
             print(f"Segment {idx} ({fname}) has non-positive length after snapping.", file=sys.stderr)
             return 1
-        if fname in last_end_by_file and s_frame < last_end_by_file[fname]:
-            print(f"WARNING: Segment {idx} overlaps or goes backward in {fname} (start frame {s_frame} < prev end {last_end_by_file[fname]})")
-        last_end_by_file[fname] = e_frame
 
-        seg_dur = (e_frame - s_frame) / fps
-        total_sec += seg_dur
+        track = str(seg.get("track", "V1")).upper()
+        key = (fname, track)
+        if key in last_end_by_file_track and s_frame < last_end_by_file_track[key]:
+            print(
+                f"NOTE: Segment {idx} ({fname} on {track}) starts before previous end frame "
+                f"({s_frame} < {last_end_by_file_track[key]})."
+            )
+        last_end_by_file_track[key] = e_frame
+
+        speed = float(seg.get("speed", 1.0))
+        seg_src_dur = (e_frame - s_frame) / fps
+        seg_tl_dur = seg_src_dur / speed if speed > 0 else seg_src_dur
+        if track == "V1":
+            total_v1_sec += seg_tl_dur
+
         snapped.append({
             "index": idx,
             "file": fname,
+            "track": track,
+            "role": seg.get("role", ""),
+            "speed": speed,
             "fps": round(fps, 4),
             "start_frame": s_frame,
             "end_frame": e_frame,
             "start_sec": round(s_sec, 6),
             "end_sec": round(e_sec, 6),
             "duration_frames": e_frame - s_frame,
-            "duration_sec": round(seg_dur, 4),
+            "source_duration_sec": round(seg_src_dur, 4),
+            "timeline_duration_sec": round(seg_tl_dur, 4),
             "text": seg.get("text", ""),
+            "note": seg.get("note", ""),
         })
 
-    out_path = proj_dir / "transcript" / "cuts_snapped.json"
-    out_path.write_text(json.dumps({"segments": snapped, "total_duration_sec": round(total_sec, 4)}, indent=2), encoding="utf-8")
-    print(f"Validated {len(snapped)} segments | Total duration: {total_sec:.2f}s | Wrote {out_path}")
+    out_path = edit_dir / "cuts_snapped.json"
+    payload = {
+        "project": args.project,
+        "edit": args.edit or "default",
+        "mode": data.get("mode", "vlog"),
+        "segments": snapped,
+        "total_v1_duration_sec": round(total_v1_sec, 4),
+    }
+    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"Validated {len(snapped)} segments | V1 timeline duration: {total_v1_sec:.2f}s | Wrote {out_path}")
     return 0
 
 

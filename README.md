@@ -1,14 +1,14 @@
-# AI Video Editor (Starter Workspace)
+# AI Video Editor (Travel Vlog & Montage Workspace)
 
-An AI-assisted starter workflow for turning raw travel footage and vlogs into clean, frame-accurate, trimmable rough cuts directly on an **Adobe Premiere Pro** timeline (with full support for multi-project organization and cross-machine setup).
+An AI-assisted editing workspace for turning large folders of raw travel footage into clean, frame-accurate, trimmable **vlogs** or **high-energy montages** directly inside **Adobe Premiere Pro**.
 
 ## Features
 
-- **Shared Engine, Isolated Projects**: Keep scripts, style notes, and connectors shared across all videos while each travel video or vlog lives in its own isolated `projects/<project-name>/` folder.
-- **Interactive Clip Triage**: Scans raw footage (`ffprobe`) for duration, resolution, vertical/horizontal orientation, FPS, and audio before transcribing so you choose which clips make the cut.
-- **Cached Word-Level Transcription**: Uses a single reusable WhisperX (`large-v3`) environment with word-level alignment and caches transcripts so the same clip is never transcribed twice.
-- **Approval-First Rough Cuts**: Proposes `cuts.json` (removing dead air, filler, false starts, and repeated takes while preserving your speaking style) and waits for your approval before touching the timeline.
-- **Live Premiere Pro Assembly**: Connects to Adobe Premiere Pro via `Adobe_Premiere_Pro_MCP` (`v1.2.3`) and lays real, frame-snapped, trimmable edit points onto a footage-matched sequence.
+- **One Folder per Trip, Multiple Edits Inside**: Drop all your trip footage into `raw/` once, analyze it once into a shared `analysis/` cache, and create multiple cuts (`edits/01-hype-montage`, `edits/02-story-vlog`, etc.) from the same footage without duplicating files.
+- **Visual + Audio Clip Triage**: Generates lightweight 3×2 contact sheets (`analysis/frames/`) and audio loudness + FPS/slow-mo metadata (`analysis/clip_catalog.json`) so the AI can visually inspect clips, classify them into **A-Roll**, **Hero Moments**, **Bridge / B-Roll**, or **Skip / Dud** (`analysis/clip_index.json`), and pitch concrete video options before cutting.
+- **Two Built-in Editing Modes**: Reusable presets for story-driven vlogs (`inspiration/vlog_style.md`) and excitement-driven highlight montages (`inspiration/montage_style.md`).
+- **Cached Word-Level Transcription**: Uses a single reusable WhisperX (`large-v3`) environment and transcribes only the clips with speech (`--only-aroll` or `--files`), caching transcripts under `analysis/transcripts/` so no clip is ever transcribed twice.
+- **Approval-First Live Premiere Pro Assembly**: Proposes `edits/<edit-name>/cuts.json`, waits for your approval, frame-snaps every cut, and lays real, trimmable edit points onto a footage-matched Premiere Pro sequence via `Adobe_Premiere_Pro_MCP` (`v1.2.3`).
 
 ---
 
@@ -18,15 +18,32 @@ An AI-assisted starter workflow for turning raw travel footage and vlogs into cl
 video-editor/
 ├── scripts/                    # Shared helper scripts (tracked in Git)
 │   ├── bootstrap_machine.py    # One-command setup for WhisperX + Premiere MCP on any PC/Mac
-│   ├── inspect_raw.py          # Scans raw/ footage and builds clip_catalog.json
+│   ├── inspect_raw.py          # Recursive ffprobe scan (supports raw/day1/, slow-mo & orientation flags)
+│   ├── analyze_clips.py        # Builds 3x2 visual contact sheets, audio stats & clip_index.json
 │   ├── transcribe.py           # Runs cached WhisperX large-v3 word-level transcription
-│   └── validate_cuts.py        # Validates cuts.json and snaps timestamps to whole frames
-├── inspiration/                # Shared pacing & editing style references (tracked in Git)
-│   └── style_notes.md
-├── projects/                   # Per-video folders (gitignored — footage stays local/SSD/cloud)
-│   └── <project-name>/
-│       ├── raw/                # Raw camera / phone footage
-│       ├── transcript/         # clip_catalog.json, words*.json, cuts.json, cuts_snapped.json
+│   └── validate_cuts.py        # Validates edits/<edit>/cuts.json and snaps cuts to whole frames
+├── inspiration/                # Shared editing modes & taste notes (tracked in Git)
+│   ├── style_notes.md          # Personal pacing, creator references & keep/cut preferences
+│   ├── vlog_style.md           # Story-first vlog preset (A-roll spine + V2 B-roll cover)
+│   └── montage_style.md        # Excitement-first montage preset (peak 1.0–2.5s visual moments)
+├── projects/                   # Per-trip folders (gitignored — footage stays local/SSD/cloud)
+│   └── <trip-name>/            # e.g., 2026-06-japan-trip/
+│       ├── raw/                # Dump all trip clips here once (optional day1/, day2/ subfolders)
+│       ├── analysis/           # Shared AI cache (computed once, reused across edits)
+│       │   ├── clip_catalog.json
+│       │   ├── frames/         # Cached 3x2 visual contact sheets (*_sheet.jpg)
+│       │   ├── transcripts/    # Cached WhisperX word transcripts (words_*.json)
+│       │   └── clip_index.json # AI classification (A-Roll, Hero Moment, Bridge/B-Roll, Skip)
+│       ├── edits/              # One subfolder per video cut from this trip
+│       │   ├── 01-hype-montage/
+│       │   │   ├── brief.md
+│       │   │   ├── cuts.json
+│       │   │   └── cuts_snapped.json
+│       │   └── 02-story-vlog/
+│       │       ├── brief.md
+│       │       ├── cuts.json
+│       │       └── cuts_snapped.json
+│       ├── <trip-name>.prproj  # One Premiere project with sequences per edit
 │       └── output/             # Optional exports or previews
 ├── vendor/                     # Cloned MCP connectors (gitignored, built by bootstrap script)
 ├── AGENTS.md                   # Workspace rules for Antigravity
@@ -95,7 +112,7 @@ python3 scripts/bootstrap_machine.py
 
 ### 3. Start the Premiere Pro CEP Bridge
 - Launch (or quit and reopen) **Adobe Premiere Pro**.
-- Create a **new, empty project**, save it to disk under a real name, and keep it open.
+- Create a **new, empty project** inside `projects/<trip-name>/`, save it under a real name, and keep it open.
 - Go to **Window > Extensions > MCP Bridge (CEP)**.
 - Confirm the Temp Directory is `<OS temp>/premiere-mcp-bridge`, then click **Save Configuration** and **Start Bridge**.
 
@@ -104,36 +121,38 @@ python3 scripts/bootstrap_machine.py
 
 ---
 
-## Editing Workflow
+## Travel Footage Workflow (Triage → Choose Mode → Cut)
 
-1. **Add Footage**: Create a project folder (e.g., `projects/tokyo-vlog/raw/`) and drop in your raw clips.
-2. **Inspect & Select Clips**:
+1. **Drop Raw Footage**: Put all clips from a trip into `projects/<trip-name>/raw/` (subfolders like `day1/`, `day2/` are supported automatically).
+2. **Scan & Generate Visual Contact Sheets**:
    ```bash
-   python scripts/inspect_raw.py --project tokyo-vlog
+   python scripts/analyze_clips.py --project 2026-06-japan-trip
    ```
-   Review the clip table and tell the AI editor which clips to include and in what order.
-3. **Transcribe Selected Clips** (uses the shared WhisperX venv; cached automatically):
+   This probes every clip (chronological order, resolution, orientation, slow-mo ≥48fps flag, audio loudness) and generates 3×2 visual contact sheets in `analysis/frames/`.
+3. **AI Classification & Video Pitch**:
+   Ask Antigravity to classify the trip. It inspects the contact sheets, populates `analysis/clip_index.json` (`A-Roll`, `Hero Moment`, `Bridge / B-Roll`, `Skip / Dud`), and pitches what you can build (e.g., a 45s hype montage, a story vlog, or both). You pick the direction and clips.
+4. **Transcribe Speech Clips Only** *(needed for vlogs or soundbites; cached forever in `analysis/transcripts/`)*:
    ```powershell
-   # Windows
-   $env:USERPROFILE\.cache\video-editor\whisperx-venv\Scripts\python.exe scripts/transcribe.py --project tokyo-vlog --files clip1.mp4 clip2.mp4
+   # Windows — transcribe only clips classified as A-Roll
+   $env:USERPROFILE\.cache\video-editor\whisperx-venv\Scripts\python.exe scripts/transcribe.py --project 2026-06-japan-trip --only-aroll
 
    # macOS
-   ~/.cache/video-editor/whisperx-venv/bin/python scripts/transcribe.py --project tokyo-vlog --files clip1.mp4 clip2.mp4
+   ~/.cache/video-editor/whisperx-venv/bin/python scripts/transcribe.py --project 2026-06-japan-trip --only-aroll
    ```
-4. **Review & Approve the Cut List**:
-   The AI reads the transcripts + `inspiration/style_notes.md`, generates `projects/<project>/transcript/cuts.json`, and waits for your approval.
-5. **Validate & Frame-Snap Cuts**:
+5. **Review & Approve the Cut List**:
+   The AI writes `edits/<edit-name>/brief.md` and `edits/<edit-name>/cuts.json` (using `inspiration/vlog_style.md` or `inspiration/montage_style.md`) and stops for your approval.
+6. **Validate & Frame-Snap Cuts**:
    ```bash
-   python scripts/validate_cuts.py --project tokyo-vlog
+   python scripts/validate_cuts.py --project 2026-06-japan-trip --edit 01-hype-montage
    ```
-6. **Assemble in Premiere Pro**:
-   The AI imports your selected clips, creates a sequence matching your footage's resolution, orientation, and FPS, places each kept segment as a real trimmable clip, verifies clip counts/durations frame-for-frame, and saves the project.
+7. **Assemble in Premiere Pro**:
+   The AI imports your chosen clips into organized bins, creates a footage-matched sequence, places every segment as a real trimmable clip, verifies clip counts and durations frame-for-frame, and saves the project.
 
 ---
 
 ## Using Across Multiple Machines
 
-GitHub only syncs the **code and workflow** — never raw footage or machine-local installs. To edit seamlessly across multiple machines:
+GitHub syncs the **code, scripts, and style presets** — never raw footage or machine-local installs. To edit seamlessly across multiple machines:
 
 1. **Code & Style Notes (`GitHub`)**: Pull this repo on Machine B and run `python scripts/bootstrap_machine.py` once.
 2. **Projects & Raw Footage (`External NVMe SSD` or `Private Cloud Sync`)**:
@@ -142,12 +161,12 @@ GitHub only syncs the **code and workflow** — never raw footage or machine-loc
      ```powershell
      # Example (Windows PowerShell)
      $env:VIDEO_EDITOR_PROJECTS_DIR = "E:\VideoProjects"
-     python scripts/inspect_raw.py --project tokyo-vlog
+     python scripts/analyze_clips.py --project 2026-06-japan-trip
      ```
      ```bash
      # Example (macOS / Linux)
      export VIDEO_EDITOR_PROJECTS_DIR="/Volumes/EditSSD/VideoProjects"
-     python3 scripts/inspect_raw.py --project tokyo-vlog
+     python3 scripts/analyze_clips.py --project 2026-06-japan-trip
      ```
 
 ---
@@ -156,7 +175,7 @@ GitHub only syncs the **code and workflow** — never raw footage or machine-loc
 
 - **Windows + Anaconda**: `bootstrap_machine.py` explicitly installs a `uv`-managed Python 3.11 (`--python-preference only-managed`) because older Anaconda `msvcp140.dll` runtimes can crash `onnxruntime` on import (`0xC0000005`).
 - **Premiere CEP Panel Missing**: Adobe only scans CEP extensions and `PlayerDebugMode` at launch — quit Premiere completely and reopen it.
-- **Starter Scope**: This starter creates an approved, trimmable rough cut based on word timestamps plus fixed padding. It does not perform waveform-verified cuts, audio mixing/polish, color grading, captions/graphics, SFX, music, or final platform exports.
+- **Starter Scope**: This starter creates an approved, trimmable rough cut based on visual contact sheets and word timestamps plus fixed padding. It does not perform waveform-verified cuts, audio mixing/polish, color grading, captions/graphics, SFX, music, or final platform exports.
 
 ---
 
