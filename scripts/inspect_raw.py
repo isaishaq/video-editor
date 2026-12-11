@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Scan raw footage in a trip/project folder and produce analysis/clip_catalog.json."""
+"""Scan raw footage in a trip/project folder (or external --raw-dir) into analysis/clip_catalog.json."""
 
 import argparse
+import concurrent.futures
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +16,33 @@ os.environ["HF_HUB_DISABLE_SYMLINKS"] = "1"
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".m4v", ".mts", ".m2ts", ".webm", ".mxf"}
 
 
+def resolve_raw_dir(proj_dir: Path, raw_dir_arg: str | None = None) -> Path:
+    """Resolve raw footage directory from CLI arg, saved project.json, or default raw/."""
+    cfg_path = proj_dir / "project.json"
+    if raw_dir_arg:
+        raw_path = Path(raw_dir_arg).resolve()
+        proj_dir.mkdir(parents=True, exist_ok=True)
+        cfg = {}
+        if cfg_path.exists():
+            try:
+                cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                cfg = {}
+        cfg["raw_dir"] = str(raw_path)
+        cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        return raw_path
+
+    if cfg_path.exists():
+        try:
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if cfg.get("raw_dir"):
+                return Path(cfg["raw_dir"])
+        except json.JSONDecodeError:
+            pass
+
+    return proj_dir / "raw"
+
+
 def parse_fps(rate_str: str) -> float:
     if not rate_str or rate_str == "0/0":
         return 0.0
@@ -22,6 +51,15 @@ def parse_fps(rate_str: str) -> float:
         den_f = float(den)
         return float(num) / den_f if den_f else 0.0
     return float(rate_str)
+
+
+def infer_day(rel_file: str, creation_time: str) -> str:
+    m = re.search(r"(\d{4})(\d{2})(\d{2})", Path(rel_file).name)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    if creation_time and len(creation_time) >= 10:
+        return creation_time[:10]
+    return "unknown-date"
 
 
 def probe_clip(path: Path, raw_dir: Path) -> dict:
@@ -73,6 +111,7 @@ def probe_clip(path: Path, raw_dir: Path) -> dict:
         "file": rel_file,
         "name": path.name,
         "path": str(path.resolve()),
+        "day": infer_day(rel_file, creation_time),
         "duration_sec": duration,
         "width": disp_w,
         "height": disp_h,
@@ -89,8 +128,8 @@ def probe_clip(path: Path, raw_dir: Path) -> dict:
     }
 
 
-def scan_project(proj_dir: Path, project_name: str) -> list[dict]:
-    raw_dir = proj_dir / "raw"
+def scan_project(proj_dir: Path, project_name: str, raw_dir_arg: str | None = None, workers: int = 8) -> tuple[list[dict], Path]:
+    raw_dir = resolve_raw_dir(proj_dir, raw_dir_arg)
     analysis_dir = proj_dir / "analysis"
     analysis_dir.mkdir(parents=True, exist_ok=True)
 
@@ -102,13 +141,8 @@ def scan_project(proj_dir: Path, project_name: str) -> list[dict]:
         if p.is_file() and p.suffix.lower() in VIDEO_EXTS
     )
     if not clips:
-        return []
+        return [], raw_dir
 
-    catalog = [probe_clip(c, raw_dir) for c in clips]
-    # Chronological order when creation_time is present, falling back to relative filename
-    catalog.sort(key=lambda c: (c["creation_time"] or "9999", c["file"]))
-
-    # Preserve any existing analysis fields (contact_sheet, loudness, etc.)
     out_path = analysis_dir / "clip_catalog.json"
     existing_by_file: dict[str, dict] = {}
     if out_path.exists():
@@ -118,53 +152,79 @@ def scan_project(proj_dir: Path, project_name: str) -> list[dict]:
         except json.JSONDecodeError:
             pass
 
-    merged = []
-    for entry in catalog:
-        prev = existing_by_file.get(entry["file"], {})
-        for keep_key in ("contact_sheet", "sample_timestamps_sec", "mean_volume_db", "max_volume_db"):
-            if keep_key in prev and keep_key not in entry:
-                entry[keep_key] = prev[keep_key]
-        merged.append(entry)
+    to_probe: list[Path] = []
+    cached: list[dict] = []
+    for c in clips:
+        rel = c.relative_to(raw_dir).as_posix()
+        prev = existing_by_file.get(rel)
+        size_mb = round(c.stat().st_size / (1024 * 1024), 2)
+        if prev and prev.get("size_mb") == size_mb and prev.get("path") == str(c.resolve()):
+            if "day" not in prev:
+                prev["day"] = infer_day(rel, prev.get("creation_time", ""))
+            cached.append(prev)
+        else:
+            to_probe.append(c)
 
-    out_path.write_text(json.dumps({"project": project_name, "clips": merged}, indent=2), encoding="utf-8")
-    return merged
+    probed: list[dict] = []
+    if to_probe:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = [ex.submit(probe_clip, c, raw_dir) for c in to_probe]
+            for f in concurrent.futures.as_completed(futs):
+                entry = f.result()
+                prev = existing_by_file.get(entry["file"], {})
+                for keep_key in ("thumb", "contact_sheet", "sample_timestamps_sec", "mean_volume_db", "max_volume_db"):
+                    if keep_key in prev and keep_key not in entry:
+                        entry[keep_key] = prev[keep_key]
+                probed.append(entry)
+
+    merged = cached + probed
+    merged.sort(key=lambda c: (c.get("day") or "9999", c.get("creation_time") or "9999", c["file"]))
+    for idx, entry in enumerate(merged, 1):
+        entry["clip_id"] = idx
+
+    out_path.write_text(
+        json.dumps({"project": project_name, "raw_dir": str(raw_dir), "clip_count": len(merged), "clips": merged}, indent=2),
+        encoding="utf-8",
+    )
+    return merged, raw_dir
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Inspect raw footage clips for a trip/project.")
     parser.add_argument("--project", default="first-vlog", help="Trip/project folder name under projects/")
+    parser.add_argument("--raw-dir", default=None, help="Optional external raw footage path (saved in project.json)")
     parser.add_argument("--root", default=str(Path(__file__).resolve().parent.parent), help="Workspace root")
     parser.add_argument(
         "--projects-dir",
         default=os.environ.get("VIDEO_EDITOR_PROJECTS_DIR"),
         help="Optional custom projects directory (e.g. external SSD or synced folder)",
     )
+    parser.add_argument("--workers", type=int, default=8, help="Parallel ffprobe workers")
     args = parser.parse_args()
 
     projects_base = Path(args.projects_dir) if args.projects_dir else Path(args.root) / "projects"
     proj_dir = projects_base / args.project
 
     try:
-        catalog = scan_project(proj_dir, args.project)
+        catalog, raw_dir = scan_project(proj_dir, args.project, args.raw_dir, workers=args.workers)
     except FileNotFoundError as exc:
         print(str(exc), file=sys.stderr)
         return 1
 
     if not catalog:
-        print(f"No video files found in {proj_dir / 'raw'}")
+        print(f"No video files found in {raw_dir}")
         return 0
 
-    print(f"Trip/Project: {args.project} ({len(catalog)} clips)")
-    print(f"{'#':<3} {'File':<34} {'Dur(s)':>7} {'Res':>11} {'Orient':<10} {'FPS':>7} {'SloMo':<5} {'Audio':<5} {'MB':>7}")
-    print("-" * 100)
-    for i, c in enumerate(catalog, 1):
+    total_dur = sum(c["duration_sec"] for c in catalog)
+    total_gb = sum(c["size_mb"] for c in catalog) / 1024.0
+    print(f"Trip/Project: {args.project} | Raw: {raw_dir}")
+    print(f"Clips: {len(catalog)} | Total Duration: {total_dur/60:.1f} min | Total Size: {total_gb:.2f} GB\n")
+    for c in catalog[:30]:
         res_str = f"{c['width']}x{c['height']}"
-        audio_str = "yes" if c["has_audio"] else "no"
-        slomo_str = "YES" if c["is_slowmo_candidate"] else "-"
-        print(
-            f"{i:<3} {c['file'][:34]:<34} {c['duration_sec']:>7.2f} {res_str:>11} "
-            f"{c['orientation']:<10} {c['fps']:>7.3f} {slomo_str:<5} {audio_str:<5} {c['size_mb']:>7.1f}"
-        )
+        slomo_str = "SLOMO" if c["is_slowmo_candidate"] else "     "
+        print(f"#{c['clip_id']:03d} [{c['day']}] {c['file']:<34} {c['duration_sec']:>6.1f}s {res_str:>10} {c['orientation']:<10} {c['fps']:>6.2f}fps {slomo_str}")
+    if len(catalog) > 30:
+        print(f"... ({len(catalog) - 30} more clips in analysis/clip_catalog.json)")
     print(f"\nSaved catalog to: {proj_dir / 'analysis' / 'clip_catalog.json'}")
     return 0
 

@@ -21,6 +21,9 @@ from pathlib import Path
 os.environ["PYTHONUTF8"] = "1"
 os.environ["HF_HUB_DISABLE_SYMLINKS"] = "1"
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from inspect_raw import resolve_raw_dir  # noqa: E402
+
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".m4v", ".mts", ".m2ts", ".webm", ".mxf"}
 
 
@@ -91,6 +94,7 @@ def flatten_words(aligned: dict) -> list[dict]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Transcribe raw clips with WhisperX (cached in analysis/transcripts/).")
     parser.add_argument("--project", default="first-vlog", help="Trip/project folder name under projects/")
+    parser.add_argument("--raw-dir", default=None, help="Optional external raw footage path (reads project.json if omitted)")
     parser.add_argument("--root", default=str(Path(__file__).resolve().parent.parent), help="Workspace root")
     parser.add_argument(
         "--projects-dir",
@@ -105,7 +109,7 @@ def main() -> int:
 
     projects_base = Path(args.projects_dir) if args.projects_dir else Path(args.root) / "projects"
     proj_dir = projects_base / args.project
-    raw_dir = proj_dir / "raw"
+    raw_dir = resolve_raw_dir(proj_dir, args.raw_dir)
     transcript_dir = proj_dir / "analysis" / "transcripts"
     transcript_dir.mkdir(parents=True, exist_ok=True)
 

@@ -11,6 +11,9 @@ from pathlib import Path
 os.environ["PYTHONUTF8"] = "1"
 os.environ["HF_HUB_DISABLE_SYMLINKS"] = "1"
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from inspect_raw import resolve_raw_dir  # noqa: E402
+
 
 def probe_fps_and_duration(path: Path) -> tuple[float, float]:
     cmd = [
@@ -41,6 +44,7 @@ def snap_to_frame(sec: float, fps: float) -> tuple[int, float]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate and frame-snap cuts.json for a trip edit.")
     parser.add_argument("--project", default="first-vlog", help="Trip/project folder name under projects/")
+    parser.add_argument("--raw-dir", default=None, help="Optional external raw footage path (reads project.json if omitted)")
     parser.add_argument("--edit", default=None, help="Edit folder name under projects/<project>/edits/ (e.g. 01-hype-montage)")
     parser.add_argument("--root", default=str(Path(__file__).resolve().parent.parent), help="Workspace root")
     parser.add_argument(
@@ -52,7 +56,7 @@ def main() -> int:
 
     projects_base = Path(args.projects_dir) if args.projects_dir else Path(args.root) / "projects"
     proj_dir = projects_base / args.project
-    raw_dir = proj_dir / "raw"
+    raw_dir = resolve_raw_dir(proj_dir, args.raw_dir)
 
     if args.edit:
         edit_dir = proj_dir / "edits" / args.edit

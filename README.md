@@ -4,9 +4,10 @@ An AI-assisted editing workspace for turning large folders of raw travel footage
 
 ## Features
 
-- **One Folder per Trip, Multiple Edits Inside**: Drop all your trip footage into `raw/` once, analyze it once into a shared `analysis/` cache, and create multiple cuts (`edits/01-hype-montage`, `edits/02-story-vlog`, etc.) from the same footage without duplicating files.
-- **Visual + Audio Clip Triage**: Generates lightweight 3×2 contact sheets (`analysis/frames/`) and audio loudness + FPS/slow-mo metadata (`analysis/clip_catalog.json`) so the AI can visually inspect clips, classify them into **A-Roll**, **Hero Moments**, **Bridge / B-Roll**, or **Skip / Dud** (`analysis/clip_index.json`), and pitch concrete video options before cutting.
-- **Two Built-in Editing Modes**: Reusable presets for story-driven vlogs (`inspiration/vlog_style.md`) and excitement-driven highlight montages (`inspiration/montage_style.md`).
+- **One Folder per Trip, Zero Footage Copying**: Point any trip to an existing footage folder with `--raw-dir` (saved in `projects/<trip>/project.json`) or use `raw/`, analyze it once into `analysis/`, and create multiple cuts (`edits/01-lively-wanderlust`, `edits/02-dear-diary`, `edits/03-story-vlog`) from the same trip.
+- **Scales to 500+ Clips**: Parallel `ffprobe` + keyframe thumbnails packed into day-grouped 4×6 **Batch Overview Grids** (`analysis/batches/`) for rapid full-trip classification into **A-Roll**, **Hero Moments**, **Bridge / B-Roll**, or **Skip / Dud**, plus on-demand 3×2 detailed contact sheets (`analysis/frames/`) for exact cut timing.
+- **Built-in Music & Beat-Sync Structure**: Shared `music/{lively,relaxing}/` library + tracked `music/playlist.md` (curated + web-searched trending TikTok/Reels tracks), per-edit `edits/<edit>/music/` overrides, and `scripts/analyze_music.py` to detect BPM, beats, and energy drops (`beats.json`) so montages always have music on `A2` overlapping live `A1` camera audio.
+- **Two Built-in Editing Modes**: Reusable presets for story-driven vlogs (`inspiration/vlog_style.md`) and cinematic, lively/relaxing montages (`inspiration/montage_style.md`).
 - **Cached Word-Level Transcription**: Uses a single reusable WhisperX (`large-v3`) environment and transcribes only the clips with speech (`--only-aroll` or `--files`), caching transcripts under `analysis/transcripts/` so no clip is ever transcribed twice.
 - **Approval-First Live Premiere Pro Assembly**: Proposes `edits/<edit-name>/cuts.json`, waits for your approval, frame-snaps every cut, and lays real, trimmable edit points onto a footage-matched Premiere Pro sequence via `Adobe_Premiere_Pro_MCP` (`v1.2.3`).
 
@@ -18,25 +19,35 @@ An AI-assisted editing workspace for turning large folders of raw travel footage
 video-editor/
 ├── scripts/                    # Shared helper scripts (tracked in Git)
 │   ├── bootstrap_machine.py    # One-command setup for WhisperX + Premiere MCP on any PC/Mac
-│   ├── inspect_raw.py          # Recursive ffprobe scan (supports raw/day1/, slow-mo & orientation flags)
-│   ├── analyze_clips.py        # Builds 3x2 visual contact sheets, audio stats & clip_index.json
+│   ├── inspect_raw.py          # Parallel ffprobe scan (supports external --raw-dir, slow-mo & orientation)
+│   ├── analyze_clips.py        # Builds 4x6 batch overview grids, 3x2 contact sheets & clip_index.json
+│   ├── analyze_music.py        # Detects track BPM, beat timestamps & primary drop -> beats.json
 │   ├── transcribe.py           # Runs cached WhisperX large-v3 word-level transcription
 │   └── validate_cuts.py        # Validates edits/<edit>/cuts.json and snaps cuts to whole frames
 ├── inspiration/                # Shared editing modes & taste notes (tracked in Git)
 │   ├── style_notes.md          # Personal pacing, creator references & keep/cut preferences
 │   ├── vlog_style.md           # Story-first vlog preset (A-roll spine + V2 B-roll cover)
-│   └── montage_style.md        # Excitement-first montage preset (peak 1.0–2.5s visual moments)
+│   └── montage_style.md        # Cinematic montage preset (lively + relaxing patterns, color, music)
+├── music/                      # Shared travel soundtrack library (audio binaries gitignored)
+│   ├── README.md               # How to organize tracks and run beat detection
+│   ├── playlist.md             # Curated & trending TikTok/Reels song shortlist (tracked in Git)
+│   ├── lively/                 # Upbeat wanderlust tracks (105–130 BPM, v1/v2 style)
+│   └── relaxing/               # Warm nostalgic "Dear Diary" tracks (70–100 BPM, v3/v4 style)
 ├── projects/                   # Per-trip folders (gitignored — footage stays local/SSD/cloud)
-│   └── <trip-name>/            # e.g., 2026-06-japan-trip/
-│       ├── raw/                # Dump all trip clips here once (optional day1/, day2/ subfolders)
+│   └── <trip-name>/            # e.g., abc/ or 2026-06-japan-trip/
+│       ├── project.json        # Optional external --raw-dir pointer (zero media duplication)
+│       ├── raw/                # Local raw clips (used if project.json raw_dir is not set)
 │       ├── analysis/           # Shared AI cache (computed once, reused across edits)
 │       │   ├── clip_catalog.json
-│       │   ├── frames/         # Cached 3x2 visual contact sheets (*_sheet.jpg)
+│       │   ├── batches/        # Day-grouped 4x6 labeled overview grids for large trips
+│       │   ├── frames/         # Detailed 3x2 contact sheets for shortlisted clips
 │       │   ├── transcripts/    # Cached WhisperX word transcripts (words_*.json)
 │       │   └── clip_index.json # AI classification (A-Roll, Hero Moment, Bridge/B-Roll, Skip)
 │       ├── edits/              # One subfolder per video cut from this trip
-│       │   ├── 01-hype-montage/
+│       │   ├── 01-lively-montage/
 │       │   │   ├── brief.md
+│       │   │   ├── music/      # Optional edit-specific soundtrack override
+│       │   │   ├── beats.json  # Auto-detected BPM, beats & drop from analyze_music.py
 │       │   │   ├── cuts.json
 │       │   │   └── cuts_snapped.json
 │       │   └── 02-story-vlog/
@@ -121,32 +132,41 @@ python3 scripts/bootstrap_machine.py
 
 ---
 
-## Travel Footage Workflow (Triage → Choose Mode → Cut)
+## Travel Footage Workflow (Triage → Music → Cut)
 
-1. **Drop Raw Footage**: Put all clips from a trip into `projects/<trip-name>/raw/` (subfolders like `day1/`, `day2/` are supported automatically).
-2. **Scan & Generate Visual Contact Sheets**:
+1. **Point to Raw Footage (No Copying Needed)**:
+   Either drop clips into `projects/<trip-name>/raw/` **or** point directly to an existing drive/folder with `--raw-dir`:
    ```bash
-   python scripts/analyze_clips.py --project 2026-06-japan-trip
+   python scripts/analyze_clips.py --project abc --raw-dir "E:\Gallery Isa\DJI\Trip\ABC"
    ```
-   This probes every clip (chronological order, resolution, orientation, slow-mo ≥48fps flag, audio loudness) and generates 3×2 visual contact sheets in `analysis/frames/`.
-3. **AI Classification & Video Pitch**:
-   Ask Antigravity to classify the trip. It inspects the contact sheets, populates `analysis/clip_index.json` (`A-Roll`, `Hero Moment`, `Bridge / B-Roll`, `Skip / Dud`), and pitches what you can build (e.g., a 45s hype montage, a story vlog, or both). You pick the direction and clips.
+   This saves `raw_dir` to `projects/<trip-name>/project.json`, probes all clips in parallel, and builds day-grouped 4×6 **Batch Overview Grids** (`analysis/batches/`).
+2. **AI Classification & Video Pitch**:
+   Ask Antigravity to classify the trip. It inspects the batch grids, populates `analysis/clip_index.json` (`A-Roll`, `Hero Moment`, `Bridge / B-Roll`, `Skip / Dud`), and pitches what you can build (lively montage, relaxing diary montage, or story vlog).
+3. **Pick & Analyze Music** *(always used for montages)*:
+   Choose a track from `music/lively/`, `music/relaxing/`, or [music/playlist.md](./music/playlist.md) (or ask Antigravity to search `"trending cinematic travel songs for tiktok/reels"`), drop the audio file into `music/{lively,relaxing}/` or `edits/<edit>/music/`, and detect BPM + beat drops:
+   ```powershell
+   # Windows
+   $env:USERPROFILE\.cache\video-editor\whisperx-venv\Scripts\python.exe scripts/analyze_music.py --project abc --edit 01-abc-lively-wanderlust --music "music/lively/your-song.mp3"
+
+   # macOS
+   ~/.cache/video-editor/whisperx-venv/bin/python scripts/analyze_music.py --project abc --edit 01-abc-lively-wanderlust --music "music/lively/your-song.mp3"
+   ```
 4. **Transcribe Speech Clips Only** *(needed for vlogs or soundbites; cached forever in `analysis/transcripts/`)*:
    ```powershell
    # Windows — transcribe only clips classified as A-Roll
-   $env:USERPROFILE\.cache\video-editor\whisperx-venv\Scripts\python.exe scripts/transcribe.py --project 2026-06-japan-trip --only-aroll
+   $env:USERPROFILE\.cache\video-editor\whisperx-venv\Scripts\python.exe scripts/transcribe.py --project abc --only-aroll
 
    # macOS
-   ~/.cache/video-editor/whisperx-venv/bin/python scripts/transcribe.py --project 2026-06-japan-trip --only-aroll
+   ~/.cache/video-editor/whisperx-venv/bin/python scripts/transcribe.py --project abc --only-aroll
    ```
 5. **Review & Approve the Cut List**:
-   The AI writes `edits/<edit-name>/brief.md` and `edits/<edit-name>/cuts.json` (using `inspiration/vlog_style.md` or `inspiration/montage_style.md`) and stops for your approval.
+   The AI inspects 3×2 contact sheets on shortlisted clips (`--files ...`), aligns montage cuts to `beats.json`, writes `edits/<edit-name>/brief.md` and `edits/<edit-name>/cuts.json`, and stops for your approval.
 6. **Validate & Frame-Snap Cuts**:
    ```bash
-   python scripts/validate_cuts.py --project 2026-06-japan-trip --edit 01-hype-montage
+   python scripts/validate_cuts.py --project abc --edit 01-abc-lively-wanderlust
    ```
 7. **Assemble in Premiere Pro**:
-   The AI imports your chosen clips into organized bins, creates a footage-matched sequence, places every segment as a real trimmable clip, verifies clip counts and durations frame-for-frame, and saves the project.
+   The AI imports your chosen clips and soundtrack into organized bins, creates a footage-matched sequence, places every clip as a real trimmable cut on `V1`/`A1` with the music track on `A2`, verifies clip counts and zero gaps frame-for-frame, and saves the project.
 
 ---
 
