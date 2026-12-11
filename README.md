@@ -78,11 +78,12 @@ Install these base tools once on each machine:
 
 ### Windows (`winget`)
 ```powershell
+winget install -e --id Git.Git
 winget install -e --id Gyan.FFmpeg
 winget install -e --id astral-sh.uv
 winget install -e --id OpenJS.NodeJS.LTS
 ```
-*(Restart your terminal / Antigravity after installing so `PATH` refreshes.)*
+*(Restart your terminal / Antigravity after installing so `PATH` refreshes. You do **not** need to install Python manually—`uv` manages Python 3.11 for you.)*
 
 ### macOS (`brew`)
 ```bash
@@ -103,22 +104,19 @@ cd video-editor
 
 ### 2. Run the One-Command Bootstrap
 ```bash
-# Windows (PowerShell)
-python scripts/bootstrap_machine.py
-
-# macOS
-python3 scripts/bootstrap_machine.py
+# Windows (PowerShell) or macOS — works even without a system Python install
+uv run --python 3.11 scripts/bootstrap_machine.py
 ```
 
 **What `bootstrap_machine.py` automatically sets up for you:**
-1. Installs a `uv`-managed **Python 3.11** (avoiding Windows Anaconda DLL conflicts) and creates the reusable WhisperX environment at `~/.cache/video-editor/whisperx-venv`.
+1. Installs a `uv`-managed **Python 3.11** (avoiding Windows Anaconda DLL conflicts) and creates the reusable shared venv at `~/.cache/video-editor/whisperx-venv` with `whisperx`, `pillow` (4×6 contact grids), and `scipy` (beat detection).
 2. Clones `Adobe_Premiere_Pro_MCP` pinned to **`v1.2.3` (commit `12684e3`)** into `vendor/premiere-mcp/` and builds it (`npm install && npm run build`).
 3. Installs the **Adobe Premiere Pro CEP panel** (`MCPBridgeCEP`), enables Adobe `PlayerDebugMode`, and runs the OS doctor check.
 4. Generates a machine-specific `.mcp.json` and merges the `premiere-pro` MCP server into Antigravity's `~/.gemini/config/mcp_config.json`.
 
 > **Optional flags**:
-> - `python scripts/bootstrap_machine.py --skip-premiere` — only set up WhisperX (skip Premiere MCP).
-> - `python scripts/bootstrap_machine.py --skip-whisperx` — only set up Premiere Pro MCP & CEP panel.
+> - `uv run --python 3.11 scripts/bootstrap_machine.py --skip-premiere` — only set up WhisperX + Python deps (skip Premiere MCP).
+> - `uv run --python 3.11 scripts/bootstrap_machine.py --skip-whisperx` — only set up Premiere Pro MCP & CEP panel.
 >
 > **NVIDIA GPU on Windows**: PyPI installs CPU-only PyTorch by default. If your second machine has an NVIDIA GPU, swap `torch` and `torchaudio` inside `~/.cache/video-editor/whisperx-venv` to the matching `cu128` wheels (same version WhisperX installed). On non-NVIDIA GPUs or macOS, `scripts/transcribe.py` automatically runs in **CPU `int8`** mode.
 
@@ -128,17 +126,22 @@ python3 scripts/bootstrap_machine.py
 - Go to **Window > Extensions > MCP Bridge (CEP)**.
 - Confirm the Temp Directory is `<OS temp>/premiere-mcp-bridge`, then click **Save Configuration** and **Start Bridge**.
 
-### 4. Restart Antigravity
-- Restart Antigravity in this folder and approve the `premiere-pro` MCP connector when prompted.
+### 4. Restart Antigravity & Start Editing
+- Open this cloned folder in Antigravity (or restart Antigravity) and approve the `premiere-pro` MCP connector when prompted.
+- Antigravity automatically loads [AGENTS.md](./AGENTS.md), [GEMINI.md](./GEMINI.md), your presets in `inspiration/`, and your DJI `.cube` LUTs. On a new machine, let it save machine-specific GPU/path notes into a local `GEMINI.local.md` (gitignored).
 
 ---
 
 ## Travel Footage Workflow (Triage → Music → Cut)
 
 1. **Point to Raw Footage (No Copying Needed)**:
-   Either drop clips into `projects/<trip-name>/raw/` **or** point directly to an existing drive/folder with `--raw-dir`:
-   ```bash
-   python scripts/analyze_clips.py --project abc --raw-dir "E:\Gallery Isa\DJI\Trip\ABC"
+   Either drop clips into `projects/<trip-name>/raw/` **or** point directly to an existing drive/folder with `--raw-dir` (run with the shared venv Python so `Pillow` is always available):
+   ```powershell
+   # Windows
+   $env:USERPROFILE\.cache\video-editor\whisperx-venv\Scripts\python.exe scripts/analyze_clips.py --project abc --raw-dir "E:\Gallery Isa\DJI\Trip\ABC"
+
+   # macOS
+   ~/.cache/video-editor/whisperx-venv/bin/python scripts/analyze_clips.py --project abc --raw-dir "/Volumes/EditSSD/DJI/Trip/ABC"
    ```
    This saves `raw_dir` to `projects/<trip-name>/project.json`, probes all clips in parallel, and builds day-grouped 4×6 **Batch Overview Grids** (`analysis/batches/`).
 2. **AI Classification & Video Pitch**:
@@ -163,8 +166,12 @@ python3 scripts/bootstrap_machine.py
 5. **Review & Approve the Cut List**:
    The AI inspects 3×2 contact sheets on shortlisted clips (`--files ...`), aligns montage cuts to `beats.json`, writes `edits/<edit-name>/brief.md` and `edits/<edit-name>/cuts.json`, and stops for your approval.
 6. **Validate & Frame-Snap Cuts**:
-   ```bash
-   python scripts/validate_cuts.py --project abc --edit 01-abc-lively-wanderlust
+   ```powershell
+   # Windows
+   $env:USERPROFILE\.cache\video-editor\whisperx-venv\Scripts\python.exe scripts/validate_cuts.py --project abc --edit 01-abc-lively-wanderlust
+
+   # macOS
+   ~/.cache/video-editor/whisperx-venv/bin/python scripts/validate_cuts.py --project abc --edit 01-abc-lively-wanderlust
    ```
 7. **Assemble in Premiere Pro**:
    The AI imports your chosen clips and soundtrack into organized bins, creates a footage-matched sequence, places every clip as a real trimmable cut on `V1`/`A1` with per-clip loudness-balanced camera audio and the music track on `A2`, verifies clip counts and zero gaps frame-for-frame, and saves the project.
@@ -177,21 +184,22 @@ python3 scripts/bootstrap_machine.py
 
 ## Using Across Multiple Machines
 
-GitHub syncs the **code, scripts, and style presets** — never raw footage or machine-local installs. To edit seamlessly across multiple machines:
+GitHub syncs the **code, scripts, DJI `.cube` LUTs, and style presets** — never raw footage, audio binaries (`.mp3`/`.wav`), reference `.mp4` videos, `GEMINI.local.md`, or machine-local installs. To edit seamlessly across multiple machines:
 
-1. **Code & Style Notes (`GitHub`)**: Pull this repo on Machine B and run `python scripts/bootstrap_machine.py` once.
-2. **Projects & Raw Footage (`External NVMe SSD` or `Private Cloud Sync`)**:
+1. **Code, LUTs & Style Notes (`GitHub`)**: Pull this repo on Machine B and run `uv run --python 3.11 scripts/bootstrap_machine.py` once (or ask Antigravity in the cloned folder to follow this `README.md`).
+2. **Projects, Raw Footage & Music (`External NVMe SSD` or `Private Cloud Sync`)**:
    - Store your `projects/` folder on a fast external SSD (recommended for large travel footage) or private sync folder (Google Drive, OneDrive, Syncthing, or NAS).
+   - Drop any chosen soundtrack audio files into `music/{lively,relaxing}/` or `projects/<trip>/edits/<edit>/music/` on Machine B (only `music/playlist.md` is synced in Git).
    - Point every script to that shared projects folder via `--projects-dir` or the `VIDEO_EDITOR_PROJECTS_DIR` environment variable:
      ```powershell
      # Example (Windows PowerShell)
      $env:VIDEO_EDITOR_PROJECTS_DIR = "E:\VideoProjects"
-     python scripts/analyze_clips.py --project 2026-06-japan-trip
+     $env:USERPROFILE\.cache\video-editor\whisperx-venv\Scripts\python.exe scripts/analyze_clips.py --project 2026-06-japan-trip
      ```
      ```bash
      # Example (macOS / Linux)
      export VIDEO_EDITOR_PROJECTS_DIR="/Volumes/EditSSD/VideoProjects"
-     python3 scripts/analyze_clips.py --project 2026-06-japan-trip
+     ~/.cache/video-editor/whisperx-venv/bin/python scripts/analyze_clips.py --project 2026-06-japan-trip
      ```
 
 ---

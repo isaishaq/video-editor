@@ -8,6 +8,8 @@ Sets up:
      CEP panel installation, local .mcp.json, and ~/.gemini/config/mcp_config.json.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -49,15 +51,21 @@ def setup_whisperx(uv_path: str) -> Path:
             text=True,
         ).strip()
         run([uv_path, "venv", str(venv_dir), "--python", managed_py])
-        run([uv_path, "pip", "install", "--python", str(venv_py), "whisperx"])
+        run([uv_path, "pip", "install", "--python", str(venv_py), "whisperx", "pillow", "scipy"])
     else:
         print(f"Reusing existing WhisperX venv: {venv_dir}")
+        check_deps = subprocess.run(
+            [str(venv_py), "-c", "import PIL, scipy"],
+            capture_output=True,
+        )
+        if check_deps.returncode != 0:
+            run([uv_path, "pip", "install", "--python", str(venv_py), "pillow", "scipy"])
 
     run([
         str(venv_py),
         "-W", "ignore",
         "-c",
-        "import torch, onnxruntime, whisperx.asr; "
+        "import torch, onnxruntime, whisperx.asr, PIL, scipy; "
         "print('WHISPERX_OK', torch.__version__, 'ort:', onnxruntime.__version__, 'cuda:', torch.cuda.is_available())",
     ])
     return venv_py
