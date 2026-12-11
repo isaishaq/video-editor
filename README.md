@@ -9,7 +9,7 @@ An AI-assisted editing workspace for turning large folders of raw travel footage
 - **Built-in Music & Beat-Sync Structure**: Shared `music/{lively,relaxing}/` library + tracked `music/playlist.md` (curated + web-searched trending TikTok/Reels tracks), per-edit `edits/<edit>/music/` overrides, and `scripts/analyze_music.py` to detect BPM, beats, and energy drops (`beats.json`) so montages always have music on `A2` overlapping live `A1` camera audio.
 - **Two Built-in Editing Modes**: Reusable presets for story-driven vlogs (`inspiration/vlog_style.md`) and cinematic, lively/relaxing montages (`inspiration/montage_style.md`).
 - **Cached Word-Level Transcription**: Uses a single reusable WhisperX (`large-v3`) environment and transcribes only the clips with speech (`--only-aroll` or `--files`), caching transcripts under `analysis/transcripts/` so no clip is ever transcribed twice.
-- **Approval-First Live Premiere Pro Assembly**: Proposes `edits/<edit-name>/cuts.json`, waits for your approval, frame-snaps every cut, and lays real, trimmable edit points onto a footage-matched Premiere Pro sequence via `Adobe_Premiere_Pro_MCP` (`v1.2.3`).
+- **Approval-First Live Premiere Pro Assembly & Non-Destructive Grading**: Proposes `edits/<edit-name>/cuts.json`, waits for your approval, frame-snaps every cut, lays real trimmable edit points onto a footage-matched Premiere Pro sequence via `Adobe_Premiere_Pro_MCP` (`v1.2.3`), balances per-clip `A1` audio under `A2` music, reminds you to select a DJI LUT whenever starting an Adjustment Layer, and stacks non-destructive `V2` overall warm film grading (`Lumetri Color` + `VR Glow`) plus `V3` targeted exposure-fix Adjustment Layers over high-exposure clips.
 
 ---
 
@@ -24,6 +24,7 @@ video-editor/
 │   ├── analyze_music.py        # Detects track BPM, beat timestamps & primary drop -> beats.json
 │   ├── transcribe.py           # Runs cached WhisperX large-v3 word-level transcription
 │   └── validate_cuts.py        # Validates edits/<edit>/cuts.json and snaps cuts to whole frames
+├── DJI OSMO Action 5 Pro Rec.709 to Color Grading LUTs/  # DJI Rec.709 .cube LUTs (Ju, Lan, Mei, Zhu)
 ├── inspiration/                # Shared editing modes & taste notes (tracked in Git)
 │   ├── style_notes.md          # Personal pacing, creator references & keep/cut preferences
 │   ├── vlog_style.md           # Story-first vlog preset (A-roll spine + V2 B-roll cover)
@@ -166,7 +167,11 @@ python3 scripts/bootstrap_machine.py
    python scripts/validate_cuts.py --project abc --edit 01-abc-lively-wanderlust
    ```
 7. **Assemble in Premiere Pro**:
-   The AI imports your chosen clips and soundtrack into organized bins, creates a footage-matched sequence, places every clip as a real trimmable cut on `V1`/`A1` with the music track on `A2`, verifies clip counts and zero gaps frame-for-frame, and saves the project.
+   The AI imports your chosen clips and soundtrack into organized bins, creates a footage-matched sequence, places every clip as a real trimmable cut on `V1`/`A1` with per-clip loudness-balanced camera audio and the music track on `A2`, verifies clip counts and zero gaps frame-for-frame, and saves the project.
+8. **Color Grade, LUT Selection & Label-Based Polish**:
+   - Color-label clips directly on your Premiere timeline for fast revision passes (e.g., **Rose** = swap clip, **Yellow** = high exposure) and save the project so Antigravity reads your exact timeline labels.
+   - Before grading, create one native Adjustment Layer in Premiere (`File > New > Adjustment Layer`), and choose your preferred LUT from `DJI OSMO Action 5 Pro Rec.709 to Color Grading LUTs/` (`Ju`, `Lan`, `Mei`, `Zhu`) when prompted.
+   - Antigravity places a non-destructive `V2` Adjustment Layer (`Lumetri Color` warm sunlit recipe + `VR Glow` highlight bloom) and individual `V3` exposure-fix Adjustment Layers over any Yellow/overexposed clips, visually verifies exported frames, and saves the project.
 
 ---
 
@@ -195,7 +200,8 @@ GitHub syncs the **code, scripts, and style presets** — never raw footage or m
 
 - **Windows + Anaconda**: `bootstrap_machine.py` explicitly installs a `uv`-managed Python 3.11 (`--python-preference only-managed`) because older Anaconda `msvcp140.dll` runtimes can crash `onnxruntime` on import (`0xC0000005`).
 - **Premiere CEP Panel Missing**: Adobe only scans CEP extensions and `PlayerDebugMode` at launch — quit Premiere completely and reopen it.
-- **Starter Scope**: This starter creates an approved, trimmable rough cut based on visual contact sheets and word timestamps plus fixed padding. It does not perform waveform-verified cuts, audio mixing/polish, color grading, captions/graphics, SFX, music, or final platform exports.
+- **Premiere Native Adjustment Layers**: Premiere's ExtendScript API cannot create a native Adjustment Layer programmatically (the MCP `add_adjustment_layer` tool inserts a transparent PNG that does not grade tracks below). Create one real Adjustment Layer per project via `File > New > Adjustment Layer`, and Antigravity reuses it across `V2`/`V3` with real `Lumetri Color` and `VR Glow` effects.
+- **Timeline Labels**: Per-instance timeline clip color labels (Rose, Yellow, etc.) are read from the saved `.prproj` XML, so press `Ctrl+S` / `Cmd+S` in Premiere before asking Antigravity to inspect your labeled cuts.
 
 ---
 

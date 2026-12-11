@@ -17,11 +17,14 @@ Distilled from your reference videos (`inspiration/montage/v1.mp4`–`v4.mp4`). 
    - **Archetype 2 — "Dear Diary" Slow-Burn Journey (`v3` + `v4` style, ~60–75s)**:
      - 23.976 fps, median **2.0s–3.0s** breathing cuts (never frantic!).
      - Quiet reflective cold open (`4s–6s` dusk/departure hold) → warm human "little moments in between" (coffee, candlelight, trail camaraderie) → golden sunlight & nature opening up → serene alpine peak climax & lingering `4s–5s` outro.
-5. **Warm Nostalgic Film Color Recipe (Lumetri Color Starting Point for DJI Footage)**:
-   - **Basic Correction**: Slight warmth (`Temp +6 to +12`), gentle contrast (`+10 to +15`), pull highlights slightly (`-15 to -25`) to protect clouds/snow, lift shadows (`+10 to +20`) for soft filmic depth.
-   - **Creative**: Slight faded film (`+5 to +10`) and subtle vibrance (`+8 to +12`) without oversaturating greens.
-   - **HSL / Curves**: Shift sky blues subtly toward cyan-teal; warm up greens slightly toward rich olive/emerald; keep skin tones golden-warm; add a gentle S-curve with softly lifted black point.
-   - **Optional**: Add subtle glow/halation on golden-hour sun-flare clips (`#381`, `#382`, `#389`).
+5. **Warm Nostalgic Film Color Recipe (Approved Benchmark for DJI Osmo Action 5 Pro Footage)**:
+   - **Step 0 — LUT Reminder (Always Ask First!)**: Before dialing Lumetri sliders on an Adjustment Layer, **always remind the user to choose which LUT to apply** from `DJI OSMO Action 5 Pro Rec.709 to Color Grading LUTs/` (`Ju.cube`, `Lan.cube`, `Mei.cube`, `Zhu.cube`) — or confirm if they prefer no LUT.
+   - **`V2` Overall Warm Sunlit Grade** *(native Premiere Adjustment Layer spanning the full sequence)*:
+     - **Lumetri Color (Proven Baseline)**: `Temperature +11`, `Tint +2`, `Contrast +12`, `Highlights -14`, `Shadows +15`, `Whites +14`, `Blacks +5`, `Faded Film +6`, `Sharpen +8`, `Vibrance +14`, `Creative Saturation 104`, soft `Vignette (-0.5 / Feather 70)`.
+     - **VR Glow (Sunlight Halation/Bloom)**: `Luma Threshold 0.84`, `Glow Radius 45`, `Glow Brightness 0.32`, `Glow Saturation 1.15` — softly illuminates sunbeams, bright clouds, and golden window light without washing out shadows.
+   - **`V3` Targeted Exposure Recovery** *(individual native Adjustment Layers over overexposed / Yellow-labeled clips such as snow peaks, bright skies, or blown-out windows)*:
+     - **Lumetri Color**: `Exposure -0.45 to -0.55`, `Highlights -24 to -34`, `Whites -10 to -14`, `Shadows +14 to +18`, `Contrast +4 to +8` — protects highlight texture while keeping upbeat foreground midtones bright and lively (avoid going past `-0.70 EV` on cheerful edits).
+   - **HSL / Curves (Optional Polish)**: Shift sky blues subtly toward cyan-teal; warm greens slightly toward olive/emerald; keep skin tones golden-warm.
 
 ## Music Requirement (Always Included on Montages)
 
@@ -42,3 +45,10 @@ Every `mode: montage` edit **must include a music track** on **Audio Track 2 (`A
 - Organize imported clips into clean bins (e.g., `01_Hero-Moments`, `02_Bridge-Texture`, `03_SlowMo-60fps`, `04_Music`).
 - Match sequence resolution (`3840×2160` 16:9) and frame rate (`23.976 fps`) to primary footage.
 - Every cut must be a real, frame-snapped, trimmable clip with `A1` linked audio intact (never flattened).
+- **Non-Destructive Track Stack**:
+  - `V1` / `A1`: Trimmable picture cuts with per-clip loudness-balanced live camera audio.
+  - `V2`: Native Adjustment Layer (`ADJ - Overall Warm Film Grade`) with chosen DJI LUT + Lumetri Color + VR Glow.
+  - `V3`: Individual native Adjustment Layers (`ADJ - Exp Fix <clip>`) over high-exposure / Yellow-labeled clips.
+  - `A2`: Music track (typically `-6 dB` for lively edits, adjusted so `A1` laughter and ambient peaks shine through).
+  - `A3` *(optional)*: Calm "Dear Diary" voiceover.
+- **Label-Based Revision Workflow**: When reviewing in Premiere Pro, color-label clips directly on the timeline (e.g., **Rose** = swap clip, **Yellow** = high exposure needing a `V3` Adjustment Layer) and save the project so Antigravity can read exact timeline labels from the `.prproj` XML.
